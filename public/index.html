@@ -1,1 +1,479 @@
+<!DOCTYPE html>
 
+<html lang="vi">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Đua Xu Cầu Vồng 3D</title>
+
+<style>
+
+*{box-sizing:border-box}
+
+body{margin:0;background:#142b49;color:white;font-family:Arial;text-align:center}
+
+button,input{padding:14px;margin:6px;border:0;border-radius:12px;font-size:18px}
+
+button{background:#ffd54f;color:#172b45;font-weight:bold}
+
+video{width:95%;max-width:640px;transform:scaleX(-1);border-radius:15px}
+
+canvas{display:block}
+
+#hud{position:fixed;top:12px;width:100%;font-size:22px;font-weight:bold;pointer-events:none}
+
+#menu{padding:20px}
+
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+
+</head>
+
+<body>
+
+<div id="menu">
+
+<h1>🌈 ĐUA XU 3D</h1>
+
+<p>Nhập cùng mã phòng trên TV và điện thoại</p>
+
+<input id="room" value="123456" maxlength="12">
+
+<br>
+
+<button onclick="startTV()">📺 Màn hình TV</button>
+
+<button onclick="startCamera()">📱 Camera điều khiển</button>
+
+<p id="status">Sẵn sàng</p>
+
+</div>
+
+<video id="video" autoplay muted playsinline hidden></video>
+
+<div id="hud"></div>
+
+<script>
+
+const $=id=>document.getElementById(id);
+
+let socket,scene,renderer,camera;
+
+let players=[],coins=[],blocks=[];
+
+let actions=[{},{}],scores=[0,0];
+
+let connected=false;
+
+function connect(){
+
+ const protocol=location.protocol==='https:'?'wss:':'ws:';
+
+ socket=new WebSocket(protocol+'//'+location.host);
+
+ socket.onopen=()=>{
+
+ connected=true;
+
+ socket.send(JSON.stringify({
+
+ type:'join',room:$('room').value
+
+ }));
+
+ $('status').textContent='Đã kết nối';
+
+ };
+
+ socket.onclose=()=>{
+
+ connected=false;
+
+ $('status').textContent='Mất kết nối';
+
+ setTimeout(connect,2000);
+
+ };
+
+ socket.onmessage=e=>{
+
+ try{
+
+ const d=JSON.parse(e.data);
+
+ if(d.type==='motion'&&Array.isArray(d.players))
+
+ actions=d.players;
+
+ }catch(e){}
+
+ };
+
+}
+
+function mesh(geometry,color,x,y,z){
+
+ const m=new THREE.Mesh(geometry,
+
+ new THREE.MeshLambertMaterial({color}));
+
+ m.position.set(x,y,z);
+
+ scene.add(m);
+
+ return m;
+
+}
+
+function rabbit(color,x){
+
+ const g=new THREE.Group();
+
+ const mat=new THREE.MeshLambertMaterial({color});
+
+ function part(sx,sy,sz,y,z){
+
+ const m=new THREE.Mesh(
+
+ new THREE.SphereGeometry(1,12,8),mat);
+
+ m.scale.set(sx,sy,sz);
+
+ m.position.set(0,y,z);
+
+ g.add(m);return m;
+
+ }
+
+ part(.38,.48,.3,.55,0);
+
+ part(.4,.38,.35,1.15,0);
+
+ part(.12,.4,.12,1.65,0).position.x=-.2;
+
+ part(.12,.4,.12,1.65,0).position.x=.2;
+
+ g.position.x=x;
+
+ scene.add(g);return g;
+
+}
+
+function startTV(){
+
+ connect();
+
+ $('menu').hidden=true;
+
+ scene=new THREE.Scene();
+
+ scene.background=new THREE.Color(0x8bdcff);
+
+ scene.fog=new THREE.Fog(0x8bdcff,30,100);
+
+ camera=new THREE.PerspectiveCamera(
+
+ 60,innerWidth/innerHeight,.1,150);
+
+ camera.position.set(0,8,12);
+
+ camera.lookAt(0,0,-15);
+
+ renderer=new THREE.WebGLRenderer({
+
+ antialias:false,powerPreference:'low-power'
+
+ });
+
+ renderer.setPixelRatio(1);
+
+ renderer.setSize(960,540,false);
+
+ renderer.domElement.style.width='100vw';
+
+ renderer.domElement.style.height='100vh';
+
+ document.body.appendChild(renderer.domElement);
+
+ scene.add(new THREE.HemisphereLight(
+
+ 0xffffff,0x667799,1.3));
+
+ const light=new THREE.DirectionalLight(0xffffff,.8);
+
+ light.position.set(5,10,5);
+
+ scene.add(light);
+
+ const colors=[0xff7777,0xffbb44,0xffee66,
+
+ 0x66dd88,0x66bbff,0xbb88ff];
+
+ for(let i=0;i<6;i++)
+
+ mesh(new THREE.BoxGeometry(2,.2,150),
+
+ colors[i],i*2-5,-.2,-55);
+
+ players=[rabbit(0x2299ff,-3),
+
+ rabbit(0xff5599,3)];
+
+ for(let i=0;i<24;i++){
+
+ const c=mesh(new THREE.CylinderGeometry(
+
+ .28,.28,.1,12),0xffd700,
+
+ (i%6)*2-5,.7,-i*4-8);
+
+ c.rotation.x=Math.PI/2;
+
+ coins.push(c);
+
+ }
+
+ for(let i=0;i<10;i++){
+
+ blocks.push(mesh(new THREE.BoxGeometry(
+
+ .9,.8,.7),0xf04c4c,
+
+ (i%6)*2-5,.4,-i*10-18));
+
+ }
+
+ let last=0;
+
+ function loop(t){
+
+ requestAnimationFrame(loop);
+
+ if(t-last<33)return;
+
+ const dt=Math.min((t-last)/1000,.05);
+
+ last=t;
+
+ players.forEach((p,i)=>{
+
+ const a=actions[i]||{};
+
+ const center=i===0?-3:3;
+
+ const target=center+
+
+ Math.max(-1,Math.min(1,a.lean||0))*2;
+
+ p.position.x+=(target-p.position.x)*.18;
+
+ p.position.y+=((a.jump?1.5:0)-p.position.y)*.2;
+
+ p.scale.y=a.duck?.55:1;
+
+ });
+
+ coins.forEach(c=>{
+
+ c.position.z+=dt*9;
+
+ c.rotation.z+=dt*2;
+
+ players.forEach((p,i)=>{
+
+ if(Math.abs(c.position.x-p.position.x)<.65&&
+
+ Math.abs(c.position.z)<.6&&
+
+ Math.abs(c.position.y-p.position.y-.7)<.9){
+
+ scores[i]+=10;c.position.z=-95;
+
+ }
+
+ });
+
+ if(c.position.z>8)c.position.z=-95;
+
+ });
+
+ blocks.forEach(b=>{
+
+ b.position.z+=dt*9;
+
+ players.forEach((p,i)=>{
+
+ if(Math.abs(b.position.x-p.position.x)<.65&&
+
+ Math.abs(b.position.z)<.6&&p.position.y<.8){
+
+ scores[i]=Math.max(0,scores[i]-5);
+
+ b.position.z=-100;
+
+ }
+
+ });
+
+ if(b.position.z>8)b.position.z=-100;
+
+ });
+
+ $('hud').textContent='🐰 Xanh: '+scores[0]+
+
+ '　 |　 Hồng: '+scores[1]+' 🐰';
+
+ renderer.render(scene,camera);
+
+ }
+
+ requestAnimationFrame(loop);
+
+}
+
+function load(src){
+
+ return new Promise((resolve,reject)=>{
+
+ const s=document.createElement('script');
+
+ s.src=src;s.onload=resolve;s.onerror=reject;
+
+ document.head.appendChild(s);
+
+ });
+
+}
+
+async function startCamera(){
+
+ try{
+
+ connect();
+
+ $('status').textContent='Đang tải AI...';
+
+ const video=$('video');
+
+ video.srcObject=await navigator.mediaDevices.getUserMedia({
+
+ audio:false,video:{
+
+ facingMode:'user',
+
+ width:{ideal:640},
+
+ height:{ideal:480},
+
+ frameRate:{ideal:15,max:20}
+
+ }});
+
+ video.hidden=false;
+
+ await video.play();
+
+ await load('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');
+
+ await load('https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js');
+
+ await tf.setBackend('webgl');
+
+ await tf.ready();
+
+ const detector=await poseDetection.createDetector(
+
+ poseDetection.SupportedModels.MoveNet,{
+
+ modelType:poseDetection.movenet.modelType.MULTIPOSE_LIGHTNING
+
+ });
+
+ $('status').textContent='Đứng thẳng để căn chỉnh';
+
+ let baseline=[null,null];
+
+ async function detect(){
+
+ try{
+
+ const poses=await detector.estimatePoses(video);
+
+ let result=[{},{}];
+
+ poses.forEach(p=>{
+
+ const k=p.keypoints;
+
+ const n=k[0],l=k[5],r=k[6];
+
+ if(!n||!l||!r||
+
+ Math.min(n.score,l.score,r.score)<.3)return;
+
+ const x=(l.x+r.x)/2;
+
+ const y=(l.y+r.y)/2;
+
+ const i=x>video.videoWidth/2?0:1;
+
+ const width=Math.max(20,Math.abs(l.x-r.x));
+
+ if(baseline[i]===null)baseline[i]=y;
+
+ const delta=(baseline[i]-y)/width;
+
+ result[i]={
+
+ lean:Math.max(-1,Math.min(1,
+
+ -(n.x-x)/width*4)),
+
+ jump:delta>.35,
+
+ duck:delta<-.35
+
+ };
+
+ });
+
+ if(connected&&socket.readyState===1)
+
+ socket.send(JSON.stringify({
+
+ type:'motion',players:result
+
+ }));
+
+ $('status').textContent='Nhận diện: '+poses.length+' người';
+
+ }catch(e){
+
+ $('status').textContent=e.message;
+
+ }
+
+ setTimeout(detect,100);
+
+ }
+
+ detect();
+
+ }catch(e){
+
+ $('status').textContent='Lỗi camera hoặc AI: '+e.message;
+
+ }
+
+}
+
+</script>
+
+</body>
+
+</html>
